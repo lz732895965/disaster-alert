@@ -1,4 +1,5 @@
 use crate::models::{DisasterCategory, DisasterEvent, MagnitudeCorrection, MonitoringTarget};
+use crate::utils::intensity::shaking_description;
 use serde::{Deserialize, Serialize};
 
 const MAX_INLINE_REGIONS: usize = 20;
@@ -85,7 +86,8 @@ fn format_earthquake(
         subtitle.push(format!("M{magnitude:.1}"));
     }
     if let Some(timing) = timing {
-        subtitle.push(format!("预计烈度 {:.1}", timing.estimated_intensity));
+        let (level, _) = shaking_description(timing.estimated_intensity);
+        subtitle.push(format!("预计震感 {level}"));
     }
     subtitle.push(format!("监测点 {target_name}"));
     append_report_state(event, &mut subtitle);
@@ -108,6 +110,8 @@ fn format_earthquake(
             "距离估算：震中距 {:.0} km · 震源距 {:.0} km",
             timing.distance_km, timing.hypocentral_km
         ));
+        let (level, detail) = shaking_description(timing.estimated_intensity);
+        lines.push(format!("预计震感：{level}（{detail}）"));
     }
     let mut earthquake = Vec::new();
     if let Some(magnitude) = event.magnitude {
@@ -401,10 +405,29 @@ mod tests {
         );
 
         assert_eq!(content.title, "地震播报 11秒后到达");
-        assert!(content.subtitle.contains("四川泸定 · M6.2 · 预计烈度 3.2"));
+        assert!(content.subtitle.contains("四川泸定 · M6.2 · 预计震感 有感"));
+        assert!(!content.subtitle.contains("烈度"));
+        assert!(
+            content
+                .body
+                .contains("预计震感：有感（室内多数人、室外少数人有感，悬挂物摆动）")
+        );
         assert!(content.body.contains("P波还有 3 秒 · S波还有 11 秒"));
         assert!(content.body.contains("震中距 82 km · 震源距 83 km"));
         assert_no_internal_fields(&content);
+    }
+
+    #[test]
+    fn shaking_description_covers_the_whole_intensity_scale() {
+        assert_eq!(shaking_description(0.0).0, "无感");
+        assert_eq!(shaking_description(1.0).0, "微感");
+        assert_eq!(shaking_description(2.0).0, "轻微");
+        assert_eq!(shaking_description(3.2).0, "有感");
+        assert_eq!(shaking_description(4.2).0, "明显");
+        assert_eq!(shaking_description(5.0).0, "强烈");
+        assert_eq!(shaking_description(6.0).0, "剧烈");
+        assert_eq!(shaking_description(7.0).0, "严重");
+        assert_eq!(shaking_description(f64::NAN).0, "无感");
     }
 
     #[test]

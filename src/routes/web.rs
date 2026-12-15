@@ -109,6 +109,8 @@ pub(crate) async fn incident_detail_handler(
 pub(crate) struct LiveMagnitudeResponse {
     magnitude: Option<f64>,
     estimated_intensity: Option<f64>,
+    intensity_level: Option<&'static str>,
+    intensity_detail: Option<&'static str>,
     report_num: u32,
     final_report: bool,
     cancel: bool,
@@ -131,9 +133,13 @@ pub(crate) async fn incident_magnitude_handler(
         Err(error) => return error.into_response(),
     };
     let latest = latest_source_event(&snapshot, incident.as_deref());
+    let estimated_intensity = displayed_intensity(&snapshot, incident.as_deref());
+    let shaking = estimated_intensity.map(crate::utils::intensity::shaking_description);
     let body = LiveMagnitudeResponse {
         magnitude: displayed_magnitude(&snapshot, incident.as_deref()),
-        estimated_intensity: displayed_intensity(&snapshot, incident.as_deref()),
+        estimated_intensity,
+        intensity_level: shaking.map(|(level, _)| level),
+        intensity_detail: shaking.map(|(_, detail)| detail),
         report_num: latest.map_or(snapshot.event.report_num, |event| event.report_num),
         final_report: latest.map_or(snapshot.event.final_report, |event| event.final_report),
         cancel: latest.map_or(snapshot.event.cancel, |event| event.cancel),

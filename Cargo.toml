@@ -43,7 +43,7 @@ rayon = { version = "1.12.0", default-features = false }
 reqwest = { version = "0.13.4", default-features = false, features = ["http2", "json", "rustls"] }
 roaring = { version = "0.11.4", default-features = false, features = ["std"] }
 serde = { version = "1.0.228", default-features = false, features = ["derive", "std"] }
-serde_json = { version = "1.0.150", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.150", default-features = false, features = ["std", "float_roundtrip"] }
 sha2 = { version = "0.11.0", default-features = false }
 sled = { version = "0.34.7", default-features = false, features = ["no_metrics"], optional = true }
 tokio = { version = "1.52.3", default-features = false, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

@@ -2,6 +2,7 @@ use crate::delivery::{
     NotificationRuleSnapshot, NotificationSnapshot, NotificationSourcesSnapshot,
 };
 use crate::models::{DisasterCategory, DisasterEvent, IncidentRecord, IncidentReportSummary};
+use crate::utils::intensity::shaking_description;
 use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
@@ -26,7 +27,7 @@ pub(crate) fn render_incident_page(
         && !latest_cancel;
     let mut html = String::with_capacity(36 * 1024);
     html.push_str("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light\"><title>");
-    escape_into(&snapshot.event.title, &mut html);
+    escape_into(&event_heading(&snapshot.event.title), &mut html);
     html.push_str(" - 灾害详情</title><link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\" integrity=\"sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=\" crossorigin=\"anonymous\"><style>");
     html.push_str(DETAIL_STYLE);
     html.push_str("</style></head><body class=\"detail-page\"><header class=\"map-hero\"><div class=\"map-stage\"><div id=\"incident-map\" class=\"incident-map\" aria-label=\"灾害事件与关注地点地图\" data-tianditu-key=\"");
@@ -53,7 +54,7 @@ pub(crate) fn render_incident_page(
     html.push_str(
         "</div><span class=\"section-kicker\">事件态势</span><h1 id=\"overview-heading\">",
     );
-    escape_into(&snapshot.event.title, &mut html);
+    escape_into(&event_heading(&snapshot.event.title), &mut html);
     html.push_str("</h1><p class=\"headline-meta\">");
     escape_into(&snapshot.event.source, &mut html);
     html.push_str(" · 第 <span id=\"headline-report-num\">");
@@ -80,10 +81,30 @@ pub(crate) fn render_incident_page(
     if let Some(depth) = snapshot.event.depth_km {
         hero_metric("深度", &format!("{depth:.1} km"), false, &mut html);
     }
+    if let Some(timing) = snapshot.timing {
+        hero_metric(
+            "震中距离",
+            &format!("{:.1} km", timing.epicentral_distance_km),
+            false,
+            &mut html,
+        );
+    }
     if let Some(radius) = snapshot.event.radius_km {
         hero_metric("影响半径", &format!("{radius:.0} km"), false, &mut html);
     }
     html.push_str("</div>");
+    if let Some(timing) = snapshot.timing {
+        let intensity =
+            displayed_intensity(snapshot, incident).unwrap_or(timing.estimated_intensity);
+        let (shaking_level, shaking_detail) = shaking_description(intensity);
+        html.push_str(
+            "<p class=\"hero-shaking\"><span>预计震感</span><strong id=\"impact-intensity\">",
+        );
+        escape_into(shaking_level, &mut html);
+        html.push_str("</strong><span class=\"shaking-detail\" id=\"impact-intensity-detail\">");
+        escape_into(&format!("（{shaking_detail}）"), &mut html);
+        html.push_str("</span></p>");
+    }
     if !snapshot.event.description.trim().is_empty() {
         html.push_str("<p class=\"hero-description\">");
         escape_into(&snapshot.event.description, &mut html);
@@ -120,25 +141,6 @@ pub(crate) fn render_incident_page(
         escape_into(&region, &mut html);
     }
     html.push_str("</small></div></div>");
-    if let Some(timing) = snapshot.timing {
-        let intensity =
-            displayed_intensity(snapshot, incident).unwrap_or(timing.estimated_intensity);
-        html.push_str("<dl class=\"impact-metrics\">");
-        impact_metric_with_id(
-            "预计烈度",
-            &format!("{intensity:.1}"),
-            Some("impact-intensity"),
-            &mut html,
-        );
-        impact_metric(
-            "震中距离",
-            &format!("{:.1} km", timing.epicentral_distance_km),
-            &mut html,
-        );
-        html.push_str("</dl>");
-    } else {
-        html.push_str("<p class=\"empty-note\">暂未提供影响估算</p>");
-    }
     html.push_str("</section></div><div class=\"map-footer\"><div class=\"map-legend\"><span><i class=\"legend-dot event\"></i>事件位置</span><span><i class=\"legend-dot current\"></i>最新报告</span><span><i class=\"legend-dot target\"></i>关注地点</span></div><button id=\"map-fit-button\" class=\"map-fit-button\" type=\"button\" title=\"显示全部位置\" aria-label=\"显示全部位置\"><span class=\"fit-icon\" aria-hidden=\"true\"></span></button></div>");
     if tianditu_key.is_some() {
         html.push_str("<div class=\"map-attribution\">地图数据 © <a href=\"https://www.tianditu.gov.cn/\" rel=\"noreferrer\">天地图</a></div>");
@@ -258,9 +260,12 @@ pub(crate) fn render_incident_page(
     html.push_str("</dl></div><div><h3>影响估算</h3><dl class=\"data-list\">");
 
     if let Some(timing) = snapshot.timing {
+        let intensity =
+            displayed_intensity(snapshot, incident).unwrap_or(timing.estimated_intensity);
+        let (shaking_level, shaking_detail) = shaking_description(intensity);
         row(
-            "预计烈度",
-            &format!("{:.2}", timing.estimated_intensity),
+            "预计震感",
+            &format!("{shaking_level}（{shaking_detail}）"),
             &mut html,
         );
         row(
@@ -540,25 +545,6 @@ fn hero_metric_with_id(
     html.push_str("</strong></div>");
 }
 
-fn impact_metric(label: &str, value: &str, html: &mut String) {
-    impact_metric_with_id(label, value, None, html);
-}
-
-fn impact_metric_with_id(label: &str, value: &str, id: Option<&str>, html: &mut String) {
-    html.push_str("<div><dt>");
-    escape_into(label, html);
-    match id {
-        Some(id) => {
-            html.push_str("</dt><dd id=\"");
-            escape_into(id, html);
-            html.push_str("\">");
-        }
-        None => html.push_str("</dt><dd>"),
-    }
-    escape_into(value, html);
-    html.push_str("</dd></div>");
-}
-
 fn source_metric(label: &str, value: &str, primary: bool, html: &mut String) {
     html.push_str(if primary {
         "<div class=\"source-metric primary\"><span>"
@@ -575,7 +561,7 @@ fn render_event(event: &DisasterEvent, html: &mut String) {
     html.push_str("<article class=\"source-report\"><div class=\"article-head\"><div><span class=\"source-label\">");
     escape_into(&event.source, html);
     html.push_str("</span><h3>");
-    escape_into(&event.title, html);
+    escape_into(&event_heading(&event.title), html);
     html.push_str("</h3><p class=\"source-time\">");
     escape_into(&event.occurred_at, html);
     html.push_str("</p></div><div class=\"report-state\"><span>第 ");
@@ -618,7 +604,7 @@ fn render_snapshot_event(snapshot: &NotificationSnapshot, html: &mut String) {
     html.push_str("<article class=\"source-report snapshot-report\"><div class=\"article-head\"><div><span class=\"source-label\">");
     escape_into(&snapshot.event.source, html);
     html.push_str("</span><h3>");
-    escape_into(&snapshot.event.title, html);
+    escape_into(&event_heading(&snapshot.event.title), html);
     html.push_str("</h3><p class=\"source-time\">");
     escape_into(&snapshot.event.occurred_at, html);
     html.push_str("</p></div><div class=\"report-state\"><span>第 ");
@@ -658,6 +644,21 @@ fn render_snapshot_event(snapshot: &NotificationSnapshot, html: &mut String) {
     }
     html.push_str("</dl></details>");
     html.push_str("</article>");
+}
+
+/// 事件标题常以“地震预警 ”等类别前缀开头，而页面已单独展示类别标签，
+/// 这里去掉前缀，避免标题重复。
+fn event_heading(title: &str) -> String {
+    let trimmed = title.trim();
+    for prefix in ["地震预警", "地震速报", "地震信息", "地震播报"] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            let rest = rest.trim_start_matches([' ', '：', ':', '\u{3000}']);
+            if !rest.is_empty() {
+                return rest.to_string();
+            }
+        }
+    }
+    trimmed.to_string()
 }
 
 fn render_matched_rule(rule: &NotificationRuleSnapshot, html: &mut String) {
@@ -1011,22 +1012,22 @@ a{color:inherit}h1,h2,h3{overflow-wrap:anywhere}h1{margin:0;font-size:30px;line-
 .hero-brand{display:inline-flex;align-items:center;gap:9px;height:38px;padding:0 13px;border:1px solid rgba(255,255,255,.56);border-radius:6px;background:rgba(255,255,255,.9);box-shadow:0 8px 24px rgba(15,35,29,.12);backdrop-filter:blur(16px);color:#173b31;font-size:13px;font-weight:800}.brand-symbol{position:relative;width:18px;height:18px;border:2px solid var(--red);border-radius:50%}.brand-symbol:before,.brand-symbol:after{content:"";position:absolute;background:var(--red)}.brand-symbol:before{width:2px;height:24px;left:6px;top:-5px}.brand-symbol:after{width:24px;height:2px;left:-5px;top:6px}
 .hero-layout{position:absolute;z-index:650;left:max(28px,env(safe-area-inset-left));right:max(28px,env(safe-area-inset-right));bottom:82px;display:grid;grid-template-columns:minmax(0,500px) minmax(310px,370px);align-items:end;justify-content:space-between;gap:28px;pointer-events:none}
 .floating-panel{min-width:0;padding:22px;border:1px solid rgba(255,255,255,.68);border-radius:8px;background:var(--panel);box-shadow:var(--shadow);backdrop-filter:blur(18px);pointer-events:auto}
-.panel-topline{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.floating-panel .trust-row{gap:7px}.floating-panel .category,.floating-panel .training,.floating-panel .notification-level,.floating-panel .status{min-height:25px;border-radius:4px;padding:3px 8px;font-size:11px}.floating-panel .category{background:#e1f0ea;color:#1d6452}.floating-panel .training{background:#fff0ce;color:#765316}.floating-panel .section-kicker{margin:17px 0 5px;color:#51716a;font-size:11px;text-transform:uppercase}.event-panel h1{max-width:100%;margin:0;color:#14201d;font-size:38px;line-height:1.12;letter-spacing:0;overflow-wrap:anywhere}.event-panel .headline-meta{margin:9px 0 0;color:#5f706c;font-size:13px;line-height:1.45}.hero-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:20px;border-top:1px solid #dce4e1}.hero-metric{min-width:0;padding:14px 10px 0;border-left:1px solid #dce4e1}.hero-metric:first-child{padding-left:0;border-left:0}.hero-metric span{display:block;color:#788581;font-size:11px}.hero-metric strong{display:block;margin-top:2px;color:#22302c;font-size:16px;line-height:1.3;overflow-wrap:anywhere}.hero-metric.primary strong{color:var(--red);font-size:22px}.hero-description{display:-webkit-box;margin:16px 0 0;color:#53635f;font-size:13px;line-height:1.5;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:pre-wrap}
-.impact-panel{padding:20px}.impact-panel h2{margin:3px 0 0;color:#1b2925;font-size:18px}.impact-panel .section-kicker{margin:0}.notification-level.critical{background:#fee5e2;color:#ad3128}.notification-level.active{background:#fff0c9;color:#73500d}.notification-level.passive{background:#e5edf5;color:#315978}.target-summary{display:grid;grid-template-columns:32px minmax(0,1fr);gap:11px;margin-top:18px;padding:13px 0;border-top:1px solid #dce4e1;border-bottom:1px solid #dce4e1}.target-pin{position:relative;width:28px;height:28px;border:7px solid #dcebf9;border-radius:50%;background:var(--blue);box-shadow:inset 0 0 0 4px #fff}.target-summary span,.target-summary small{display:block;color:#7a8783;font-size:11px}.target-summary strong{display:block;margin:1px 0;color:#24322e;font-size:14px;overflow-wrap:anywhere}.impact-metrics{display:grid;grid-template-columns:1fr 1fr;gap:11px 18px;margin:15px 0 0}.impact-metrics>div{min-width:0}.impact-metrics dt{color:#7a8783;font-size:11px}.impact-metrics dd{margin:2px 0 0;color:#25332f;font-size:13px;font-weight:750;overflow-wrap:anywhere}.impact-metrics>div:nth-child(n+3) dd{font-size:11px;font-weight:650}.impact-panel .empty-note{margin-top:15px}
+.panel-topline{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.floating-panel .trust-row{gap:7px}.floating-panel .category,.floating-panel .training,.floating-panel .notification-level,.floating-panel .status{min-height:25px;border-radius:4px;padding:3px 8px;font-size:11px}.floating-panel .category{background:#e1f0ea;color:#1d6452}.floating-panel .training{background:#fff0ce;color:#765316}.floating-panel .section-kicker{margin:17px 0 5px;color:#51716a;font-size:11px;text-transform:uppercase}.event-panel h1{max-width:100%;margin:0;color:#14201d;font-size:38px;line-height:1.12;letter-spacing:0;overflow-wrap:anywhere}.event-panel .headline-meta{margin:9px 0 0;color:#5f706c;font-size:13px;line-height:1.45}.hero-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:20px;border-top:1px solid #dce4e1}.hero-metric{min-width:0;padding:14px 10px 0;border-left:1px solid #dce4e1}.hero-metric:first-child{padding-left:0;border-left:0}.hero-metric span{display:block;color:#788581;font-size:11px}.hero-metric strong{display:block;margin-top:2px;color:#22302c;font-size:16px;line-height:1.3;overflow-wrap:anywhere}.hero-metric.primary strong{color:var(--red);font-size:22px}.hero-description{display:-webkit-box;margin:16px 0 0;color:#53635f;font-size:13px;line-height:1.5;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:pre-wrap}.hero-shaking{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin:16px 0 0;padding-top:13px;border-top:1px solid #dce4e1;color:#53635f;font-size:12px;line-height:1.5}.hero-shaking span{color:#788581}.hero-shaking strong{color:#22302c;font-size:18px;line-height:1.2}.hero-shaking .shaking-detail{color:#53635f}
+.impact-panel{padding:20px}.impact-panel h2{margin:3px 0 0;color:#1b2925;font-size:18px}.impact-panel .section-kicker{margin:0}.notification-level.critical{background:#fee5e2;color:#ad3128}.notification-level.active{background:#fff0c9;color:#73500d}.notification-level.passive{background:#e5edf5;color:#315978}.target-summary{display:grid;grid-template-columns:32px minmax(0,1fr);gap:11px;margin-top:18px;padding:13px 0;border-top:1px solid #dce4e1;border-bottom:1px solid #dce4e1}.target-pin{position:relative;width:28px;height:28px;border:7px solid #dcebf9;border-radius:50%;background:var(--blue);box-shadow:inset 0 0 0 4px #fff}.target-summary span,.target-summary small{display:block;color:#7a8783;font-size:11px}.target-summary strong{display:block;margin:1px 0;color:#24322e;font-size:14px;overflow-wrap:anywhere}impact-panel .empty-note{margin-top:15px}
 .map-footer{position:absolute;z-index:700;left:max(28px,env(safe-area-inset-left));right:max(28px,env(safe-area-inset-right));bottom:24px;display:flex;align-items:center;justify-content:space-between;gap:16px;pointer-events:none}.map-legend{display:flex;align-items:center;gap:15px;padding:9px 12px;border:1px solid rgba(255,255,255,.56);border-radius:6px;background:rgba(255,255,255,.88);box-shadow:0 6px 18px rgba(14,35,29,.12);backdrop-filter:blur(14px);color:#485b56;font-size:11px;font-weight:700}.map-legend span{display:inline-flex;align-items:center;gap:6px}.legend-dot{display:block;width:8px;height:8px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(21,42,35,.15)}.legend-dot.event{background:var(--red)}.legend-dot.current{background:var(--amber)}.legend-dot.target{background:var(--blue)}.map-fit-button{display:none;place-items:center;width:38px;height:38px;padding:0;border:1px solid rgba(255,255,255,.7);border-radius:6px;background:rgba(255,255,255,.94);box-shadow:0 6px 18px rgba(14,35,29,.16);color:#2e5148;pointer-events:auto;cursor:pointer}.map-hero.map-ready .map-fit-button{display:grid}.fit-icon{position:relative;width:17px;height:17px;background:linear-gradient(currentColor,currentColor) left top/7px 2px no-repeat,linear-gradient(currentColor,currentColor) left top/2px 7px no-repeat,linear-gradient(currentColor,currentColor) right top/7px 2px no-repeat,linear-gradient(currentColor,currentColor) right top/2px 7px no-repeat,linear-gradient(currentColor,currentColor) left bottom/7px 2px no-repeat,linear-gradient(currentColor,currentColor) left bottom/2px 7px no-repeat,linear-gradient(currentColor,currentColor) right bottom/7px 2px no-repeat,linear-gradient(currentColor,currentColor) right bottom/2px 7px no-repeat}
 .map-attribution{position:absolute;z-index:700;right:max(78px,calc(env(safe-area-inset-right) + 50px));bottom:31px;color:#536962;font-size:10px}.map-attribution a{color:inherit;text-decoration:none}
 .incident-map .leaflet-control-zoom{margin-right:28px;margin-top:82px;border:1px solid rgba(255,255,255,.76);border-radius:6px;box-shadow:0 8px 24px rgba(15,35,29,.14);overflow:hidden}.incident-map .leaflet-control-zoom a{display:grid;place-items:center;width:36px;height:36px;border-bottom:1px solid #dce4e1;background:rgba(255,255,255,.94);color:#24453d;font:700 18px/1 system-ui}.incident-map .leaflet-control-zoom a:last-child{border-bottom:0}.incident-marker{position:relative;display:block;width:24px;height:24px;border:6px solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 3px 12px rgba(12,32,26,.3)}.incident-marker:after{content:"";position:absolute;inset:-12px;border:3px solid currentColor;border-radius:50%;opacity:.24}.incident-marker.event{background:var(--red);color:var(--red)}.incident-marker.current{width:20px;height:20px;background:var(--amber);color:var(--amber)}.incident-marker.target{background:var(--blue);color:var(--blue)}.incident-map .leaflet-tooltip{padding:6px 8px;border:1px solid rgba(255,255,255,.75);border-radius:4px;background:rgba(255,255,255,.94);box-shadow:0 5px 16px rgba(14,34,28,.15);color:#253832;font:700 11px/1.3 system-ui}.incident-map .leaflet-tooltip:before{display:none}
 .detail-main{width:min(100% - 48px,1180px);margin:0 auto;padding:34px 0 48px}.detail-page .detail-band{padding:34px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}.detail-page .detail-band:first-child{padding-top:8px}.detail-page .detail-band:last-child{border-bottom:0}.detail-page .section-heading{margin-bottom:24px}.detail-page .section-kicker{color:#367363;font-size:11px}.detail-page .section-heading h2{font-size:22px}.detail-page .issued,.detail-page .source-count{color:var(--muted)}.detail-page .fact-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.detail-page .fact-grid>div{padding:14px;border:1px solid #e0e6e4;border-radius:6px;background:#fff}.detail-page .fact-grid dt,.detail-page .data-list dt{color:#78847f}.detail-page .regions{border-top:0}.detail-page .regions li{border:0;border-radius:4px;background:#e7f1ed;color:#2d5c50}.detail-page .event-description,.detail-page .report-description{border-left:3px solid #6fa997;border-radius:0;background:#edf3f1}.detail-page .detail-columns{gap:42px}.detail-page .detail-columns>div+div{padding-left:42px}.detail-page .rule-block{margin-top:28px}.detail-page .sources{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:22px}.detail-page .source-report{padding:18px;border:1px solid #dfe6e3;border-radius:6px;background:#fff}.detail-page .source-report:first-child{padding-top:18px;border-top:1px solid #dfe6e3}.detail-page .source-report .regions{display:block;margin-top:15px;padding-top:0}.detail-page .source-report .regions ul{margin-top:7px}.detail-page .source-report .report-description{padding:11px 12px}.detail-page .timeline{position:relative}.detail-page .timeline:before{content:"";position:absolute;left:187px;top:5px;bottom:10px;width:1px;background:#d6e0dc}.detail-page .timeline li{position:relative;grid-template-columns:170px 1fr;gap:34px;border:0}.detail-page .timeline li:before{content:"";position:absolute;left:181px;top:23px;width:13px;height:13px;border:3px solid var(--paper);border-radius:50%;background:#5c8b7e}
 @media(max-width:900px){.map-hero{min-height:840px}.event-panel h1{font-size:30px}.hero-layout{grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:16px}.hero-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-metric:nth-child(3){padding-left:0;border-left:0}.detail-page .fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.detail-page .sources{grid-template-columns:1fr}}
-@media(max-width:700px){.map-hero{min-height:1010px}.hero-topbar{top:max(14px,env(safe-area-inset-top));left:14px;right:14px}.hero-brand{height:34px;padding:0 10px}.hero-layout{left:12px;right:12px;bottom:78px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px}.floating-panel{width:100%;padding:17px}.event-panel h1{font-size:25px}.event-panel .section-kicker{margin-top:13px}.hero-description{display:none}.hero-metrics{margin-top:15px}.hero-metric{padding-top:11px}.impact-panel{padding:16px}.target-summary{margin-top:13px;padding:10px 0}.impact-metrics{margin-top:12px}.map-footer{left:12px;right:12px;bottom:22px}.map-legend{gap:9px;padding:8px 9px;font-size:10px}.map-attribution{display:none}.map-shade{background:linear-gradient(180deg,rgba(17,35,29,.3),rgba(17,35,29,.03) 28%,rgba(17,31,27,.38) 100%)}.incident-map .leaflet-control-zoom{display:none}.detail-main{width:min(100% - 28px,1180px);padding-top:18px}.detail-page .detail-band{padding:27px 0}.detail-page .section-heading{display:flex;align-items:flex-start}.detail-page .detail-columns{grid-template-columns:1fr;gap:24px}.detail-page .detail-columns>div+div{padding:24px 0 0;border-left:0;border-top:1px solid var(--line)}.detail-page .timeline:before{left:5px}.detail-page .timeline li{grid-template-columns:1fr;gap:5px;padding:15px 0 15px 28px}.detail-page .timeline li:before{left:-1px;top:21px}}
-@media(max-width:440px){.map-hero{min-height:1040px}.hero-brand>span:last-child{display:none}.floating-panel .panel-topline{gap:8px}.event-panel h1{font-size:23px}.hero-metric strong{font-size:14px}.hero-metric.primary strong{font-size:19px}.impact-metrics{gap:9px 12px}.map-legend span:nth-child(2){display:none}.detail-page .section-heading{display:block}.detail-page .issued,.detail-page .source-count{margin-top:7px;text-align:left}.detail-page .fact-grid{grid-template-columns:1fr 1fr;gap:9px}.detail-page .fact-grid>div{padding:11px}.detail-page .data-list,.detail-page .rule-list{grid-template-columns:1fr}.detail-page .data-list dd{margin-bottom:8px}.detail-page .article-head{display:block}.detail-page .report-state{align-items:flex-start;flex-direction:row;margin-top:10px}}
+@media(max-width:700px){.map-hero{min-height:1010px}.hero-topbar{top:max(14px,env(safe-area-inset-top));left:14px;right:14px}.hero-brand{height:34px;padding:0 10px}.hero-layout{left:12px;right:12px;bottom:78px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px}.floating-panel{width:100%;padding:17px}.event-panel h1{font-size:25px}.event-panel .section-kicker{margin-top:13px}.hero-description{display:none}.hero-metrics{margin-top:15px}.hero-metric{padding-top:11px}.impact-panel{padding:16px}.target-summary{margin-top:13px;padding:10px 0}.map-footer{left:12px;right:12px;bottom:22px}.map-legend{gap:9px;padding:8px 9px;font-size:10px}.map-attribution{display:none}.map-shade{background:linear-gradient(180deg,rgba(17,35,29,.3),rgba(17,35,29,.03) 28%,rgba(17,31,27,.38) 100%)}.incident-map .leaflet-control-zoom{display:none}.detail-main{width:min(100% - 28px,1180px);padding-top:18px}.detail-page .detail-band{padding:27px 0}.detail-page .section-heading{display:flex;align-items:flex-start}.detail-page .detail-columns{grid-template-columns:1fr;gap:24px}.detail-page .detail-columns>div+div{padding:24px 0 0;border-left:0;border-top:1px solid var(--line)}.detail-page .timeline:before{left:5px}.detail-page .timeline li{grid-template-columns:1fr;gap:5px;padding:15px 0 15px 28px}.detail-page .timeline li:before{left:-1px;top:21px}}
+@media(max-width:440px){.map-hero{min-height:1040px}.hero-brand>span:last-child{display:none}.floating-panel .panel-topline{gap:8px}.event-panel h1{font-size:23px}.hero-metric strong{font-size:14px}.hero-metric.primary strong{font-size:19px}.map-legend span:nth-child(2){display:none}.detail-page .section-heading{display:block}.detail-page .issued,.detail-page .source-count{margin-top:7px;text-align:left}.detail-page .fact-grid{grid-template-columns:1fr 1fr;gap:9px}.detail-page .fact-grid>div{padding:11px}.detail-page .data-list,.detail-page .rule-list{grid-template-columns:1fr}.detail-page .data-list dd{margin-bottom:8px}.detail-page .article-head{display:block}.detail-page .report-state{align-items:flex-start;flex-direction:row;margin-top:10px}}
 .detail-page .regions-band{padding-top:10px}.impact-distance{color:#566a65;font-size:13px;font-weight:700}.region-focus ul{display:flex;flex-wrap:wrap;gap:9px;padding:0;margin:0;list-style:none}.region-focus li{padding:8px 11px;border-left:3px solid #e15b4e;background:#fff;color:#263d37;font-size:13px;font-weight:750}.source-time{margin:5px 0 0;color:#74827e;font-size:12px}.source-vitals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:18px;border-top:1px solid #dfe6e3}.source-metric{min-width:0;padding:13px 12px 0;border-left:1px solid #dfe6e3}.source-metric:first-child{padding-left:0;border-left:0}.source-metric span,.source-metric strong{display:block}.source-metric span{color:#7a8783;font-size:11px}.source-metric strong{margin-top:2px;color:#263832;font-size:16px;overflow-wrap:anywhere}.source-metric.primary strong{color:#cf4339;font-size:20px}.source-disclosure{margin-top:16px;border-top:1px solid #e1e7e5}.source-disclosure summary{display:flex;align-items:center;justify-content:space-between;padding:12px 0 0;color:#536761;font-size:12px;font-weight:750;cursor:pointer;list-style:none}.source-disclosure summary::-webkit-details-marker{display:none}.source-disclosure summary:after{content:"+";color:#547169;font-size:17px;font-weight:400}.source-disclosure[open] summary:after{content:"−"}.source-disclosure .event-data{margin-top:13px;padding-top:13px;border-top:1px solid #edf1ef}.detail-disclosure{border-bottom:1px solid #d5dfdc}.detail-disclosure:first-of-type{border-top:1px solid #d5dfdc}.detail-disclosure>summary{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 20px;align-items:center;gap:20px;min-height:76px;padding:0 4px;color:#233a34;cursor:pointer;list-style:none}.detail-disclosure>summary::-webkit-details-marker{display:none}.detail-disclosure>summary>span{font-size:17px;font-weight:800}.detail-disclosure>summary>small{color:#7b8985;font-size:12px}.detail-disclosure>summary:after{content:"+";color:#496b62;font-size:21px;font-weight:350;line-height:1}.detail-disclosure[open]>summary:after{content:"−"}.detail-disclosure[open]>summary{border-bottom:1px solid #e1e7e4}.disclosure-content{padding:28px 4px 36px}.disclosure-content .section-heading{margin-bottom:22px}.timeline-disclosure{margin-bottom:20px}
 @media(max-width:700px){.region-focus li{padding:7px 9px}.source-vitals{grid-template-columns:repeat(3,minmax(0,1fr))}.detail-disclosure>summary{min-height:68px}.disclosure-content{padding:24px 0 30px}.message-scene{padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}.message-copy{align-self:end;padding:100px 0 64px}.message-copy h1{font-size:38px}.message-map svg{width:155%;margin-left:-42%}.message-shade{background:linear-gradient(180deg,rgba(7,28,25,.32),rgba(7,28,25,.3) 35%,rgba(6,27,24,.92) 76%)}}@media(max-width:440px){.source-report{padding:16px}.source-metric{padding-right:7px;padding-left:7px}.source-metric strong{font-size:14px}.source-metric.primary strong{font-size:18px}.detail-disclosure>summary{grid-template-columns:minmax(0,1fr) 18px;gap:10px}.detail-disclosure>summary>small{display:none}.message-brand strong{display:inline}.message-copy{padding-bottom:44px}.message-copy h1{font-size:34px}.message-actions{align-items:flex-start;flex-direction:column;gap:18px}.message-home{width:100%;justify-content:space-between}}@media(prefers-reduced-motion:reduce){.hazard-zone .hazard-core{animation:none}}
 "#;
 
 const DETAIL_SCRIPT: &str = r##"
 (()=>{const container=document.querySelector("#incident-map");const data=document.querySelector("#map-data");if(!container||!data||!window.L)return;const mapKey=container.dataset.tiandituKey||"";if(!mapKey)return;const points=[...data.querySelectorAll(".map-point-data")].map(node=>({role:node.dataset.role,label:node.dataset.label||"",lat:Number(node.dataset.lat),lon:Number(node.dataset.lon),radius:Number(node.dataset.radiusKm||0)})).filter(point=>Number.isFinite(point.lat)&&Number.isFinite(point.lon));if(!points.length)return;const map=L.map(container,{attributionControl:false,zoomControl:false,scrollWheelZoom:true,minZoom:2,maxZoom:18});container.classList.add("map-enhanced");container.closest(".map-hero")?.classList.add("map-ready");const tileUrl=layer=>`https://t{s}.tianditu.gov.cn/${layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${encodeURIComponent(mapKey)}`;const tileOptions={subdomains:["0","1","2","3","4","5","6","7"],maxZoom:18};const tiles=L.tileLayer(tileUrl("vec"),tileOptions);tiles.once("load",()=>container.classList.add("tiles-ready"));tiles.addTo(map);L.tileLayer(tileUrl("cva"),tileOptions).addTo(map);L.control.zoom({position:"topright"}).addTo(map);const bounds=L.latLngBounds([]);let eventPoint=null;let targetPoint=null;for(const point of points){const size=point.role==="current"?20:24;const icon=L.divIcon({className:"",html:`<span class="incident-marker ${point.role}"></span>`,iconSize:[size,size],iconAnchor:[size/2,size/2]});const marker=L.marker([point.lat,point.lon],{icon,zIndexOffset:point.role==="target"?300:point.role==="event"?200:100}).addTo(map);const label=document.createElement("span");label.textContent=point.label;marker.bindTooltip(label,{direction:"top",offset:[0,-14]});bounds.extend(marker.getLatLng());if(point.role==="event"&&!eventPoint)eventPoint=point;if(point.role==="target"&&!targetPoint)targetPoint=point;if(point.role==="event"&&point.radius>0){L.circle([point.lat,point.lon],{radius:point.radius*1000,color:"#df4b3f",weight:1.5,opacity:.7,fillColor:"#df4b3f",fillOpacity:.07,interactive:false}).addTo(map);bounds.extend(L.latLng(point.lat,point.lon).toBounds(point.radius*2000))}}if(eventPoint&&targetPoint)L.polyline([[eventPoint.lat,eventPoint.lon],[targetPoint.lat,targetPoint.lon]],{color:"#3e7063",weight:2,dashArray:"7 8",opacity:.7,interactive:false}).addTo(map);const fit=()=>{if(points.length===1&&!points[0].radius){map.setView([points[0].lat,points[0].lon],7);return}map.fitBounds(bounds.pad(.2),{paddingTopLeft:[48,72],paddingBottomRight:[48,72],maxZoom:9})};fit();document.querySelector("#map-fit-button")?.addEventListener("click",fit);requestAnimationFrame(()=>map.invalidateSize())})();
-(()=>{if(!document.querySelector('[data-live-poll="1"]'))return;const hero=document.querySelector("#hero-magnitude");const fact=document.querySelector("#fact-magnitude");const report=document.querySelector("#headline-report-num");const intensity=document.querySelector("#impact-intensity");const badge=document.querySelector("#event-status-badge");const url=location.pathname.replace(/\/+$/,"")+"/magnitude";let timer=0;let polls=0;let errors=0;let stopped=false;const stop=()=>{stopped=true;if(timer){clearTimeout(timer);timer=0}};const schedule=(ms)=>{if(stopped||document.visibilityState==="hidden"||polls>=200)return;if(timer)clearTimeout(timer);timer=window.setTimeout(poll,ms)};const apply=(p)=>{if(hero&&Number.isFinite(p.magnitude))hero.textContent=`M${p.magnitude.toFixed(1)}`;if(fact&&Number.isFinite(p.magnitude)){const issued=fact.dataset.issuedMagnitude;fact.textContent=issued&&Number(issued)!==p.magnitude?`M${issued} → M${p.magnitude.toFixed(1)}`:`M${p.magnitude.toFixed(1)}`}if(report&&Number.isInteger(p.report_num))report.textContent=String(p.report_num);if(intensity&&Number.isFinite(p.estimated_intensity))intensity.textContent=p.estimated_intensity.toFixed(1);if(badge&&(p.cancel||p.final_report)){badge.className=p.cancel?"status cancel":"status final";badge.textContent=p.cancel?"已解除":"终报"}};const poll=async()=>{if(stopped||document.visibilityState==="hidden"||polls>=200)return;polls+=1;try{const response=await fetch(url,{headers:{accept:"application/json"},credentials:"omit",cache:"no-store"});if(response.status===404){stop();return}if(!response.ok){errors+=1;if(errors>=5)stop();else schedule(3000);return}errors=0;const payload=await response.json();apply(payload);if(payload.final_report||payload.cancel){stop();return}}catch{errors+=1;if(errors>=5){stop();return}}schedule(3000)};document.addEventListener("visibilitychange",()=>{if(!stopped&&document.visibilityState!=="hidden")schedule(0)});schedule(3000)})();
+(()=>{if(!document.querySelector('[data-live-poll="1"]'))return;const hero=document.querySelector("#hero-magnitude");const fact=document.querySelector("#fact-magnitude");const report=document.querySelector("#headline-report-num");const intensity=document.querySelector("#impact-intensity");const intensityDetail=document.querySelector("#impact-intensity-detail");const badge=document.querySelector("#event-status-badge");const url=location.pathname.replace(/\/+$/,"")+"/magnitude";let timer=0;let polls=0;let errors=0;let stopped=false;const stop=()=>{stopped=true;if(timer){clearTimeout(timer);timer=0}};const schedule=(ms)=>{if(stopped||document.visibilityState==="hidden"||polls>=200)return;if(timer)clearTimeout(timer);timer=window.setTimeout(poll,ms)};const apply=(p)=>{if(hero&&Number.isFinite(p.magnitude))hero.textContent=`M${p.magnitude.toFixed(1)}`;if(fact&&Number.isFinite(p.magnitude)){const issued=fact.dataset.issuedMagnitude;fact.textContent=issued&&Number(issued)!==p.magnitude?`M${issued} → M${p.magnitude.toFixed(1)}`:`M${p.magnitude.toFixed(1)}`}if(report&&Number.isInteger(p.report_num))report.textContent=String(p.report_num);if(intensity&&typeof p.intensity_level==="string"){intensity.textContent=p.intensity_level;if(typeof p.intensity_detail==="string"){intensity.title=p.intensity_detail;if(intensityDetail)intensityDetail.textContent=`（${p.intensity_detail}）`}}if(badge&&(p.cancel||p.final_report)){badge.className=p.cancel?"status cancel":"status final";badge.textContent=p.cancel?"已解除":"终报"}};const poll=async()=>{if(stopped||document.visibilityState==="hidden"||polls>=200)return;polls+=1;try{const response=await fetch(url,{headers:{accept:"application/json"},credentials:"omit",cache:"no-store"});if(response.status===404){stop();return}if(!response.ok){errors+=1;if(errors>=5)stop();else schedule(3000);return}errors=0;const payload=await response.json();apply(payload);if(payload.final_report||payload.cancel){stop();return}}catch{errors+=1;if(errors>=5){stop();return}}schedule(3000)};document.addEventListener("visibilitychange",()=>{if(!stopped&&document.visibilityState!=="hidden")schedule(0)});schedule(3000)})();
 "##;
 
 #[cfg(test)]
@@ -1191,8 +1192,39 @@ mod tests {
         assert!(html.contains("id=\"headline-report-num\">2<"));
         assert!(html.contains("data-live-poll=\"1\""));
         assert!(html.contains("/magnitude"));
-        assert!(html.contains("id=\"impact-intensity\""));
+        assert!(html.contains("id=\"impact-intensity\">"));
+        assert!(!html.contains("预计烈度"));
         assert!(!html.contains(">3.2</dd>"));
+    }
+
+    #[test]
+    fn title_drops_category_prefix_and_shaking_moves_to_event_panel() {
+        let mut snap = snapshot();
+        snap.event.title = "地震预警 四川泸定".to_string();
+        let html = render_incident_page(&snap, None, Some("test-key"));
+
+        assert!(html.contains(">四川泸定</h1>"));
+        assert!(!html.contains("地震预警 四川泸定"));
+        assert!(html.contains("class=\"hero-shaking\""));
+        assert!(html.contains("id=\"impact-intensity\">有感<"));
+        // 关注地点面板不再显示震感与震中距离，两者都在事件卡片里。
+        assert!(!html.contains("impact-metrics"));
+        if let Some(impact) = html.find("impact-panel") {
+            let block = &html[impact..html.len().min(impact + 400)];
+            assert!(!block.contains("预计震感"));
+            assert!(!block.contains("震中距离"));
+        } else {
+            assert!(html.contains("impact-panel"), "impact panel missing");
+        }
+        // 震中距离紧跟在深度后面，手机上正好位于事件等级下方。
+        assert!(html.contains("震中距离</span><strong>"));
+        if let (Some(depth), Some(distance)) =
+            (html.find("深度</span>"), html.find("震中距离</span>"))
+        {
+            assert!(distance > depth);
+        } else {
+            assert!(html.contains("深度</span>"), "depth metric missing");
+        }
     }
 
     #[test]
