@@ -16,6 +16,34 @@ pub(crate) fn estimate_intensity(magnitude: f64, distance_km: f64) -> f64 {
     intensity.clamp(0.0, 7.0)
 }
 
+/// 将连续震度估算值转换为用户可读的震感文字。
+///
+/// 返回 `(等级, 具体体感)`。通知里不再出现数字烈度，只展示这两个字段。
+pub(crate) fn shaking_description(intensity: f64) -> (&'static str, &'static str) {
+    let value = if intensity.is_finite() {
+        intensity
+    } else {
+        0.0
+    };
+    if value < 0.5 {
+        ("无感", "仅仪器可记录，人基本没有感觉")
+    } else if value < 1.5 {
+        ("微感", "静止时极少数人有感")
+    } else if value < 2.5 {
+        ("轻微", "室内少数静止的人有感，悬挂物轻微摆动")
+    } else if value < 3.5 {
+        ("有感", "室内多数人、室外少数人有感，悬挂物摆动")
+    } else if value < 4.5 {
+        ("明显", "室内多数人感到明显晃动，悬挂物大幅摆动")
+    } else if value < 5.5 {
+        ("强烈", "多数人站立不稳，家具和器物移动")
+    } else if value < 6.5 {
+        ("剧烈", "站立困难，墙体可能出现裂缝")
+    } else {
+        ("严重", "站立困难，房屋可能受损，请立即避险")
+    }
+}
+
 fn intensity_coefficients(magnitude: f64) -> (f64, f64, f64, f64) {
     let small = (2.5, 3.8, 12.0, -1.2);
     let medium = (2.5, 3.6, 10.0, -1.3);

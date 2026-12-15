@@ -217,6 +217,12 @@ paths:
                     type: ["number", "null"]
                   estimated_intensity:
                     type: ["number", "null"]
+                  intensity_level:
+                    type: ["string", "null"]
+                    description: 预计震感的文字等级（如“明显”）
+                  intensity_detail:
+                    type: ["string", "null"]
+                    description: 预计震感的体感描述
                   report_num:
                     type: integer
                     minimum: 0

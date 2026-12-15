@@ -908,6 +908,39 @@ mod tests {
         parts.join(".")
     }
 
+    /// `1.2763465017486681` loses its last bit on JSON round-trip unless
+    /// serde_json is built with `float_roundtrip`; the context id is a hash of
+    /// the serialized snapshot, so that mismatch invalidates the detail link.
+    #[test]
+    fn snapshot_with_inexact_float_survives_context_verification() -> Result<()> {
+        let service = service([21; 32])?.service;
+        let incident = IncidentId::derive("drill-float");
+        let mut timing = timing();
+        timing.estimated_intensity = 1.276_346_501_748_668_1;
+        let url = service.create_url(
+            &incident,
+            &event(),
+            &target(),
+            Some(&timing),
+            "critical",
+            &AlertRule::EarthquakeWarning {
+                sources: SourceSelection::All,
+                estimated_intensity_bands: vec![IntensityBand {
+                    min: 3,
+                    max: 7,
+                    interruption_level: InterruptionLevel::Critical,
+                }],
+            },
+        )?;
+        let snapshot = service.verify(&incident, token(&url))?;
+        anyhow::ensure!(
+            snapshot
+                .timing
+                .is_some_and(|timing| timing.estimated_intensity == 1.276_346_501_748_668_1)
+        );
+        Ok(())
+    }
+
     #[test]
     fn signed_url_round_trip_preserves_recipient_context() -> Result<()> {
         let service = service([7; 32])?.service;
