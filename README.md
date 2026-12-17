@@ -19,6 +19,7 @@
 - 不同灾种使用独立的 Bark 标题和正文排版，不显示内部渠道、事件 ID 等开发字段
 - 通知可打开详情页查看灾害信息和本次命中的订阅条件
 - 服务重启后会继续处理尚未完成的订阅确认和通知
+- 打开订阅管理页时必须先用 Bark Key 与口令验证，验证通过后才能编辑订阅并回填已保存的地点与预警类型；支持注册新口令和忘记口令找回
 
 地震波到达时间由起震时间、距离、深度和配置的波速估算。震级不改变传播时间，但会影响监测点的预计烈度；预计烈度未命中订阅规则时不会发送通知。
 
@@ -168,6 +169,7 @@ BARK_URL_ALLOWLIST=https://api.day.app,http://192.168.1.10:8080,https://example.
 | `IGNORE_CANCEL` | `false` | 是否忽略取消或解除信息，通常应保持 `false` |
 | `STALE_ORIGIN_SECONDS` | `600` | 忽略起震时间超过该秒数的地震预警 |
 | `MAGNITUDE_CORRECTION_MIN_DELTA` | `0.3` | 震级修正到该幅度（绝对值）时额外通知，`0` 关闭修正通知 |
+| `USER_DB_PATH` | 与 `DB_PATH` 同目录的 `users.sqlite3` | Bark Key 账户（注册、口令、忘记口令验证码）所用 SQLite 数据库路径 |
 | `P_WAVE_KM_S` | `6.0` | P 波估算速度，单位 km/s |
 | `S_WAVE_KM_S` | `3.5` | S 波估算速度，单位 km/s |
 
@@ -180,7 +182,9 @@ BARK_URL_ALLOWLIST=https://api.day.app,http://192.168.1.10:8080,https://example.
 - 不要提交真实 `.env`、数据库、Bark Key 或签名私钥
 - 不要在日志、截图、Issue 或测试数据中使用真实 Bark Key、用户位置或通知详情 URL
 - 修改 `ALERT_SIGNING_KEY` 后，之前发送的详情链接会失效
-- 统计接口只返回聚合数量，系统不提供通过 Bark Key 查询订阅内容的接口
+- 统计接口只返回聚合数量
+- 订阅详情只能通过口令验证后的 `POST /api/account/login` 返回；账户使用 SQLite 保存 Bark Key 与 Argon2 口令哈希，验证码带有效期与尝试次数限制
+- 升级前已有的订阅默认口令为 `bark`，验证后可立即通过「忘记口令」更换；建议所有用户修改默认口令
 
 ## 使用与部署责任
 
@@ -203,6 +207,10 @@ BARK_URL_ALLOWLIST=https://api.day.app,http://192.168.1.10:8080,https://example.
 | `GET` | `/api/bark-urls` | 获取可用的 Bark 服务地址 |
 | `GET` | `/api/subscription-options` | 获取灾种、来源和默认规则 |
 | `GET` | `/api/reverse-geocode` | 根据坐标查询行政区 |
+| `POST` | `/api/account/register` | 注册 Bark Key 账户（Bark Key + 两次口令） |
+| `POST` | `/api/account/login` | 验证 Bark Key 与口令，成功后返回该订阅配置 |
+| `POST` | `/api/account/password/forgot` | 向已注册的 Bark Key 推送 6 位一次性验证码 |
+| `POST` | `/api/account/password/reset` | 用验证码设置新口令 |
 | `GET` | `/api/status` | 获取订阅总数、数据源和后台任务状态 |
 | `GET` | `/incidents/{incident_id}/notifications/{token}/magnitude` | 用详情页令牌读取该事件的最新震级 |
 | `GET` | `/health` | 健康检查 |

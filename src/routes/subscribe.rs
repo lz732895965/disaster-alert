@@ -12,6 +12,7 @@ use crate::subscriptions::{
     DeleteSubscriptionError, SubscriptionConfirmationOutcome, SubscriptionConfirmationService,
     SubscriptionManager,
 };
+use crate::users::UserStore;
 use crate::utils::distance;
 use axum::{
     Json,
@@ -35,36 +36,51 @@ pub(crate) struct AppState {
     pub(crate) instance_terms_accepted: bool,
     pub(crate) tianditu_key: Option<Arc<str>>,
     pub(crate) index_html: Arc<str>,
+    pub(crate) users: UserStore,
     pub(crate) storage: Storage,
     subscriptions: SubscriptionManager,
-    bark_notifier: BarkNotifier,
-    bark_urls: Vec<String>,
+    pub(crate) bark_notifier: BarkNotifier,
+    pub(crate) bark_urls: Vec<String>,
     runtime_status: RuntimeStatus,
     reverse_geocoder: ReverseGeocoder,
     pub(crate) notification_links: NotificationLinkService,
     pub(crate) detail_concurrency: Arc<Semaphore>,
     status_concurrency: Arc<Semaphore>,
     pub(crate) storage_concurrency: Arc<Semaphore>,
-    subscription_concurrency: Arc<Semaphore>,
+    pub(crate) subscription_concurrency: Arc<Semaphore>,
     subscription_confirmations: SubscriptionConfirmationService,
 }
 
+pub(crate) struct AppStateInit {
+    pub(crate) storage: Storage,
+    pub(crate) bark_notifier: BarkNotifier,
+    pub(crate) runtime_status: RuntimeStatus,
+    pub(crate) reverse_geocoder: ReverseGeocoder,
+    pub(crate) notification_links: NotificationLinkService,
+    pub(crate) subscription_confirmations: SubscriptionConfirmationService,
+    pub(crate) users: UserStore,
+    pub(crate) max_concurrent_notifications: usize,
+}
+
 impl AppState {
-    pub(crate) fn new(
-        storage: Storage,
-        bark_notifier: BarkNotifier,
-        runtime_status: RuntimeStatus,
-        reverse_geocoder: ReverseGeocoder,
-        notification_links: NotificationLinkService,
-        subscription_confirmations: SubscriptionConfirmationService,
-        max_concurrent_notifications: usize,
-    ) -> Self {
+    pub(crate) fn new(init: AppStateInit) -> Self {
+        let AppStateInit {
+            storage,
+            bark_notifier,
+            runtime_status,
+            reverse_geocoder,
+            notification_links,
+            subscription_confirmations,
+            users,
+            max_concurrent_notifications,
+        } = init;
         let subscriptions = storage.subscription_manager();
         let bark_urls = bark_notifier.allowed_bark_urls();
         Self {
             instance_terms_accepted: false,
             tianditu_key: None,
             index_html: Arc::from(super::web::render_index_html(false, None)),
+            users,
             storage,
             subscriptions,
             bark_notifier,
@@ -483,7 +499,7 @@ fn normalize_targets(mut targets: Vec<MonitoringTarget>) -> Result<Vec<Monitorin
     Ok(targets)
 }
 
-fn validate_device_key(raw: &str) -> std::result::Result<String, (StatusCode, String)> {
+pub(crate) fn validate_device_key(raw: &str) -> std::result::Result<String, (StatusCode, String)> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Bark Key 不能为空".to_string()));

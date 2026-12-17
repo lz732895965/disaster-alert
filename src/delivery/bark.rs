@@ -222,6 +222,30 @@ impl BarkNotifier {
         .await
     }
 
+    /// 给指定 Bark Key 发送一次性验证码，用于忘记口令时的身份确认。
+    pub(crate) async fn send_verification_code(
+        &self,
+        bark_url: &str,
+        device_key: &str,
+        code: &str,
+        ttl_minutes: u32,
+    ) -> std::result::Result<(), BarkDeliveryError> {
+        let title = "灾害预警 · 口令验证";
+        let subtitle = "Bark Key 验证";
+        let body = format!("验证码：{code}，{ttl_minutes} 分钟内有效。请勿向他人透露。");
+        self.send_notification(BarkMessage {
+            bark_url,
+            device_key,
+            level: "timeSensitive",
+            title,
+            subtitle,
+            body: &body,
+            detail_url: None,
+            use_alert_sound: false,
+        })
+        .await
+    }
+
     pub(crate) async fn acquire_permit(
         &self,
     ) -> std::result::Result<BarkPermit, BarkDeliveryError> {

@@ -900,6 +900,34 @@ impl FjallStorage {
         get_record(&self.subscriptions, &id.0.to_be_bytes())
     }
 
+    /// Lists the Bark device keys of every active subscription.
+    pub(crate) fn active_device_keys(&self) -> Result<Vec<String>> {
+        let mut keys = Vec::new();
+        for item in self.subscriptions.iter() {
+            let record: StoredSubscription = decode(&item.value()?)?;
+            if record.active {
+                keys.push(record.subscription.device_key().to_string());
+            }
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        Ok(keys)
+    }
+
+    /// Finds the active subscription that belongs to a Bark device key.
+    pub(crate) fn active_subscription_by_device_key(
+        &self,
+        device_key: &str,
+    ) -> Result<Option<crate::models::Subscription>> {
+        for item in self.subscriptions.iter() {
+            let record: StoredSubscription = decode(&item.value()?)?;
+            if record.active && record.subscription.device_key() == device_key {
+                return Ok(Some(record.subscription));
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) fn stored_subscription_by_destination(
         &self,
         destination: &crate::models::DestinationId,
