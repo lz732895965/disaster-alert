@@ -618,6 +618,28 @@
     }
     .instance-terms-actions a { color: var(--primary); font-size: 13px; font-weight: 760; text-underline-offset: 3px; }
     .instance-terms-actions button { width: 100%; height: 42px; }
+    .account-entry { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+    .account-entry[hidden] { display: none; }
+    .account-entry-button { width: auto; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--primary); font-size: 12px; font-weight: 760; }
+    .account-dialog { position: fixed; inset: 0; z-index: 3000; width: min(460px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: var(--panel); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .62), 0 24px 72px rgba(0, 0, 0, .3); overflow: auto; }
+    .account-dialog:not([open]) { display: none; }
+    .account-dialog::backdrop { background: rgba(0, 0, 0, .62); }
+    .account-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+    .account-dialog-head h2 { margin: 3px 0 0; font-size: 19px; }
+    .account-dialog-head .section-kicker { margin: 0; }
+    .account-dialog-close { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--soft); color: var(--muted); font-size: 18px; line-height: 1; }
+    .account-tabs { display: flex; gap: 6px; padding: 12px 20px 0; }
+    .account-tab { flex: 1; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 750; }
+    .account-tab.is-active { border-color: var(--primary); background: var(--info-bg); color: var(--info); }
+    .account-form { display: grid; gap: 12px; padding: 16px 20px 20px; }
+    .account-form[hidden] { display: none; }
+    #account-forgot-step { display: grid; gap: 12px; }
+    #account-forgot-step[hidden] { display: none; }
+    .account-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .account-note code { padding: 1px 4px; border-radius: 4px; background: var(--soft); color: var(--text); }
+    .account-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
+    .account-actions .primary { margin-left: auto; width: auto; height: 40px; padding: 0 16px; font-size: 14px; }
+    .account-link { width: auto; height: auto; padding: 0; border: 0; background: transparent; color: var(--primary); font-size: 12px; font-weight: 700; }
     .toast-stack {
       position: fixed;
       left: 0;
@@ -892,6 +914,10 @@
         </div>
       </div>
       <p class="subhead">将所选地点的灾害预警推送到当前设备</p>
+      <div id="account-entry" class="account-entry" hidden>
+        <span>已通过 Bark Key 验证</span>
+        <button id="open-account-dialog" class="account-entry-button" type="button">切换账户 / 重新验证</button>
+      </div>
     </header>
 
     <section class="panel">
@@ -992,6 +1018,60 @@
       <p>本服务仅用于灾害信息转发与个人提醒，数据可能延迟、缺失或误报，不构成官方预警或安全决策依据。请以所在地政府、应急管理部门及权威机构发布的信息为准，并遵从现场指引。</p>
     </footer>
   </main>
+
+  <dialog id="account-dialog" class="account-dialog" aria-labelledby="account-dialog-title">
+    <div class="account-dialog-head">
+      <div>
+        <span class="section-kicker">订阅账户</span>
+        <h2 id="account-dialog-title">验证已有订阅</h2>
+      </div>
+      <button type="button" id="account-dialog-close" class="account-dialog-close" aria-label="关闭" hidden>×</button>
+    </div>
+    <div class="account-tabs" role="tablist" aria-label="账户操作">
+      <button type="button" class="account-tab is-active" data-account-tab="login" role="tab" aria-selected="true">验证</button>
+      <button type="button" class="account-tab" data-account-tab="register" role="tab" aria-selected="false">注册</button>
+      <button type="button" class="account-tab" data-account-tab="forgot" role="tab" aria-selected="false">忘记口令</button>
+    </div>
+    <form id="account-login-form" class="account-form" data-account-panel="login">
+      <label class="input-label" for="account-login-key">Bark Key<input id="account-login-key" type="text" maxlength="64" autocomplete="off" required placeholder="例如 JP8S9..." /></label>
+      <label class="input-label" for="account-login-password">口令<input id="account-login-password" type="password" maxlength="128" autocomplete="current-password" required /></label>
+      <p class="account-note">验证通过后才能编辑和保存订阅，并会填入该 Bark Key 已保存的监测地点与预警规则。早期订阅的默认口令为 <code>bark</code>，建议验证后尽快修改。</p>
+      <div class="account-actions">
+        <button type="button" class="account-link" data-account-switch="register">没有口令？去注册</button>
+        <button type="button" class="account-link" data-account-switch="forgot">忘记口令？</button>
+        <button type="submit" class="primary">验证并填入</button>
+      </div>
+    </form>
+    <form id="account-register-form" class="account-form" data-account-panel="register" hidden>
+      <label class="input-label" for="account-register-key">Bark Key<input id="account-register-key" type="text" maxlength="64" autocomplete="off" required placeholder="例如 JP8S9..." /></label>
+      <label class="input-label" for="account-register-password">口令<input id="account-register-password" type="password" maxlength="128" autocomplete="new-password" minlength="6" required /></label>
+      <label class="input-label" for="account-register-confirm">确认口令<input id="account-register-confirm" type="password" maxlength="128" autocomplete="new-password" minlength="6" required /></label>
+      <p class="account-note">口令至少 6 个字符，需要连续输入两次；请使用仅自己知道的口令。</p>
+      <div class="account-actions">
+        <button type="button" class="account-link" data-account-switch="login">已有口令，去验证</button>
+        <button type="submit" class="primary">注册</button>
+      </div>
+    </form>
+    <form id="account-forgot-form" class="account-form" data-account-panel="forgot" hidden>
+      <label class="input-label" for="account-forgot-key">Bark Key<input id="account-forgot-key" type="text" maxlength="64" autocomplete="off" required placeholder="例如 JP8S9..." /></label>
+      <div class="account-actions">
+        <button type="button" id="account-forgot-send" class="primary">发送验证码</button>
+      </div>
+      <div id="account-forgot-step" hidden>
+        <label class="input-label" for="account-forgot-code">验证码<input id="account-forgot-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" pattern="\d{6}" required placeholder="6 位数字" /></label>
+        <label class="input-label" for="account-forgot-password">新口令<input id="account-forgot-password" type="password" maxlength="128" autocomplete="new-password" minlength="6" required /></label>
+        <label class="input-label" for="account-forgot-confirm">确认新口令<input id="account-forgot-confirm" type="password" maxlength="128" autocomplete="new-password" minlength="6" required /></label>
+        <p class="account-note">验证码会推送到该 Bark Key 的 Bark 客户端，10 分钟内有效；同一 Bark Key 60 秒内只能发送一次。</p>
+        <div class="account-actions">
+          <button type="submit" class="primary">重置口令</button>
+        </div>
+      </div>
+      <p class="account-note">填写 Bark Key 后点击“发送验证码”，验证码会出现在你的 Bark 客户端；不知道口令又不确定 Bark Key 是否已注册时，验证码只会发送给已注册的 Bark Key。</p>
+      <div class="account-actions">
+        <button type="button" class="account-link" data-account-switch="login">返回验证</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
   <script>
@@ -2695,9 +2775,344 @@
       serviceStatus.blur();
     });
 
+    const accountDialog = document.querySelector("#account-dialog");
+    const accountTitle = document.querySelector("#account-dialog-title");
+    const accountOpenButton = document.querySelector("#open-account-dialog");
+    const accountEntry = document.querySelector("#account-entry");
+    const accountCloseButton = document.querySelector("#account-dialog-close");
+    const accountTabs = [...document.querySelectorAll(".account-tab")];
+    const accountForms = [...document.querySelectorAll("[data-account-panel]")];
+    const accountLoginForm = document.querySelector("#account-login-form");
+    const accountRegisterForm = document.querySelector("#account-register-form");
+    const accountForgotForm = document.querySelector("#account-forgot-form");
+    const accountLoginKey = document.querySelector("#account-login-key");
+    const accountLoginPassword = document.querySelector("#account-login-password");
+    const accountRegisterKey = document.querySelector("#account-register-key");
+    const accountRegisterPassword = document.querySelector("#account-register-password");
+    const accountRegisterConfirm = document.querySelector("#account-register-confirm");
+    const accountForgotKey = document.querySelector("#account-forgot-key");
+    const accountForgotSend = document.querySelector("#account-forgot-send");
+    const accountForgotStep = document.querySelector("#account-forgot-step");
+    const accountForgotCode = document.querySelector("#account-forgot-code");
+    const accountForgotPassword = document.querySelector("#account-forgot-password");
+    const accountForgotConfirm = document.querySelector("#account-forgot-confirm");
+    const accountTitles = { login: "验证已有订阅", register: "注册订阅账户", forgot: "忘记口令" };
+    let accountUnlocked = false;
+    let accountInFlight = false;
+    let accountCooldownUntil = 0;
+    let accountCooldownTimer = null;
+
+    function switchAccountMode(mode) {
+      const target = accountTitles[mode] ? mode : "login";
+      accountTitle.textContent = accountTitles[target];
+      accountTabs.forEach((tab) => {
+        const active = tab.dataset.accountTab === target;
+        tab.classList.toggle("is-active", active);
+        tab.setAttribute("aria-selected", String(active));
+      });
+      accountForms.forEach((form) => {
+        form.hidden = form.dataset.accountPanel !== target;
+      });
+    }
+
+    function openAccountDialog(mode = "login") {
+      if (!accountDialog) return;
+      switchAccountMode(mode);
+      if (mode === "login" && !accountLoginKey.value) accountLoginKey.value = barkInput.value.trim();
+      if (mode === "register" && !accountRegisterKey.value) accountRegisterKey.value = barkInput.value.trim();
+      if (mode === "forgot" && !accountForgotKey.value) accountForgotKey.value = barkInput.value.trim();
+      if (typeof accountDialog.showModal === "function") {
+        accountDialog.removeAttribute("open");
+        try {
+          accountDialog.showModal();
+          accountDialog.classList.add("is-modal");
+        } catch {
+          accountDialog.setAttribute("open", "");
+        }
+      } else {
+        accountDialog.setAttribute("open", "");
+      }
+    }
+
+    function closeAccountDialog() {
+      if (!accountDialog) return;
+      if (accountDialog.open) accountDialog.close();
+      accountDialog.removeAttribute("open");
+      accountDialog.classList.remove("is-modal");
+    }
+
+    function unlockAccount() {
+      accountUnlocked = true;
+      if (accountEntry) accountEntry.hidden = false;
+      if (accountCloseButton) accountCloseButton.hidden = false;
+    }
+
+    function setAccountBusy(busy) {
+      accountInFlight = busy;
+      [accountLoginForm, accountRegisterForm, accountForgotForm].forEach((form) => {
+        form.querySelectorAll("button").forEach((button) => {
+          button.disabled = busy || (button.id === "account-forgot-send" && Date.now() < accountCooldownUntil);
+        });
+      });
+    }
+
+    function startForgotCooldown(seconds) {
+      accountCooldownUntil = Date.now() + seconds * 1000;
+      if (accountCooldownTimer) window.clearInterval(accountCooldownTimer);
+      const tick = () => {
+        const remaining = Math.ceil((accountCooldownUntil - Date.now()) / 1000);
+        if (remaining > 0) {
+          accountForgotSend.disabled = true;
+          accountForgotSend.textContent = `重新发送（${remaining}s）`;
+        } else {
+          window.clearInterval(accountCooldownTimer);
+          accountCooldownTimer = null;
+          accountForgotSend.disabled = accountInFlight;
+          accountForgotSend.textContent = "发送验证码";
+        }
+      };
+      tick();
+      accountCooldownTimer = window.setInterval(tick, 1000);
+    }
+
+    function resetForgotFlow() {
+      accountForgotStep.hidden = true;
+      accountForgotCode.value = "";
+      accountForgotPassword.value = "";
+      accountForgotConfirm.value = "";
+      if (accountCooldownTimer) {
+        window.clearInterval(accountCooldownTimer);
+        accountCooldownTimer = null;
+      }
+      accountCooldownUntil = 0;
+      accountForgotSend.disabled = false;
+      accountForgotSend.textContent = "发送验证码";
+    }
+
+    function fillAccountDestination(deviceKey, baseUrl) {
+      if (deviceKey) {
+        barkInput.value = deviceKey;
+        barkInput.dispatchEvent(new Event("input"));
+      }
+      if (baseUrl && barkUrls.includes(baseUrl)) {
+        barkUrlInput.value = baseUrl;
+        subscriptionDraft.bark_url = baseUrl;
+      }
+      updateDraftStatus();
+      persistDraft();
+    }
+
+    function applyAccountSubscription(subscription) {
+      const destination = subscription && subscription.destination ? subscription.destination : {};
+      const deviceKey = typeof destination.device_key === "string" ? destination.device_key : "";
+      const baseUrl = typeof destination.base_url === "string" ? destination.base_url : "";
+      if (baseUrl && !barkUrls.includes(baseUrl)) {
+        show("订阅使用的 Bark URL 不在当前允许列表中，已保留当前选择", "warning");
+      }
+      fillAccountDestination(deviceKey, baseUrl);
+      const targets = Array.isArray(subscription.targets) ? subscription.targets.slice(0, 3) : [];
+      subscriptionDraft.targets = targets.map((target) => {
+        const item = createTarget();
+        return {
+          id: item.id,
+          label: String(target?.label ?? ""),
+          point: {
+            latitude: String(target?.point?.latitude ?? ""),
+            longitude: String(target?.point?.longitude ?? ""),
+          },
+          region: {
+            province: String(target?.region?.province ?? ""),
+            city: String(target?.region?.city ?? ""),
+            district: String(target?.region?.district ?? ""),
+          },
+        };
+      });
+      const alerts = Array.isArray(subscription.alerts) ? subscription.alerts : [];
+      const byCategory = new Map(alerts
+        .filter((rule) => rule && typeof rule.category === "string")
+        .map((rule) => [rule.category, rule]));
+      subscriptionDraft.alerts_by_category = Object.fromEntries(optionCategories.map((category) => {
+        const serverRule = byCategory.get(category.id);
+        const hasSources = category.source_groups.some((group) => group.sources.length > 0);
+        return [category.id, {
+          enabled: hasSources && Boolean(serverRule),
+          rule: sanitizeAlertRule(category, serverRule || category.default_alert),
+        }];
+      }));
+      uiState.activeTargetId = null;
+      uiState.locationMode = "overview";
+      uiState.editingTarget = null;
+      renderLocations();
+      renderDisasterGroups();
+      fitTargetMarkers();
+      updateDraftStatus();
+      flushDraft();
+    }
+
+    async function sendForgotCode() {
+      if (accountInFlight || Date.now() < accountCooldownUntil) return;
+      const barkKey = accountForgotKey.value.trim();
+      if (!/^[A-Za-z0-9]{1,64}$/.test(barkKey)) return show("Bark Key 只能包含字母和数字", "error");
+      setAccountBusy(true);
+      try {
+        const res = await fetch(api + "/api/account/password/forgot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bark_key: barkKey }),
+        });
+        const json = await parseApiResponse(res);
+        if (!res.ok || !json.success) throw new Error(json.message || "验证码发送失败");
+        accountForgotStep.hidden = false;
+        startForgotCooldown(60);
+        accountForgotCode.focus();
+        show(json.message || "验证码已发送", "success");
+      } catch (error) {
+        show(error.message || "网络请求失败", "error");
+      } finally {
+        setAccountBusy(false);
+      }
+    }
+
+    accountLoginForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (accountInFlight) return;
+      const barkKey = accountLoginKey.value.trim();
+      const password = accountLoginPassword.value;
+      if (!/^[A-Za-z0-9]{1,64}$/.test(barkKey)) return show("Bark Key 只能包含字母和数字", "error");
+      if (!password) return show("请输入口令", "error");
+      if (!configurationReady) {
+        initializeConfiguration(subscriptionDraft);
+        return show("订阅配置尚未加载完成，正在重新加载，请稍后重试", "error");
+      }
+      setAccountBusy(true);
+      try {
+        const res = await fetch(api + "/api/account/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bark_key: barkKey, password }),
+        });
+        const json = await parseApiResponse(res);
+        if (!res.ok || !json.success) throw new Error(json.message || "验证失败");
+        const subscription = json.data?.subscription || null;
+        accountLoginPassword.value = "";
+        unlockAccount();
+        closeAccountDialog();
+        if (subscription) {
+          applyAccountSubscription(subscription);
+          show("验证通过，已填入已保存的订阅", "success");
+        } else {
+          fillAccountDestination(barkKey, "");
+          show("验证通过，该 Bark Key 尚未保存订阅", "info");
+        }
+      } catch (error) {
+        show(error.message || "网络请求失败", "error");
+      } finally {
+        setAccountBusy(false);
+      }
+    });
+
+    accountRegisterForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (accountInFlight) return;
+      const barkKey = accountRegisterKey.value.trim();
+      const password = accountRegisterPassword.value;
+      const confirm = accountRegisterConfirm.value;
+      if (!/^[A-Za-z0-9]{1,64}$/.test(barkKey)) return show("Bark Key 只能包含字母和数字", "error");
+      if ([...password].length < 6) return show("口令至少需要 6 个字符", "error");
+      if (password !== confirm) return show("两次输入的口令不一致", "error");
+      setAccountBusy(true);
+      try {
+        const res = await fetch(api + "/api/account/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bark_key: barkKey, password, confirm_password: confirm }),
+        });
+        const json = await parseApiResponse(res);
+        if (!res.ok || !json.success) throw new Error(json.message || "注册失败");
+        accountLoginKey.value = barkKey;
+        accountRegisterPassword.value = "";
+        accountRegisterConfirm.value = "";
+        switchAccountMode("login");
+        show(json.message || "注册成功，请使用 Bark Key 和口令验证", "success");
+      } catch (error) {
+        show(error.message || "网络请求失败", "error");
+      } finally {
+        setAccountBusy(false);
+      }
+    });
+
+    accountForgotSend?.addEventListener("click", () => { void sendForgotCode(); });
+
+    accountForgotForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (accountInFlight) return;
+      if (accountForgotStep.hidden) {
+        void sendForgotCode();
+        return;
+      }
+      const barkKey = accountForgotKey.value.trim();
+      const code = accountForgotCode.value.trim();
+      const password = accountForgotPassword.value;
+      const confirm = accountForgotConfirm.value;
+      if (!/^[A-Za-z0-9]{1,64}$/.test(barkKey)) return show("Bark Key 只能包含字母和数字", "error");
+      if (!/^\d{6}$/.test(code)) return show("验证码必须是 6 位数字", "error");
+      if ([...password].length < 6) return show("口令至少需要 6 个字符", "error");
+      if (password !== confirm) return show("两次输入的口令不一致", "error");
+      setAccountBusy(true);
+      try {
+        const res = await fetch(api + "/api/account/password/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bark_key: barkKey, code, password, confirm_password: confirm }),
+        });
+        const json = await parseApiResponse(res);
+        if (!res.ok || !json.success) throw new Error(json.message || "重置失败");
+        accountLoginKey.value = barkKey;
+        resetForgotFlow();
+        switchAccountMode("login");
+        show(json.message || "口令已重置，请使用新口令验证", "success");
+      } catch (error) {
+        show(error.message || "网络请求失败", "error");
+      } finally {
+        setAccountBusy(false);
+      }
+    });
+
+    accountTabs.forEach((tab) => tab.addEventListener("click", () => switchAccountMode(tab.dataset.accountTab)));
+    document.querySelectorAll("[data-account-switch]").forEach((button) => {
+      button.addEventListener("click", () => switchAccountMode(button.dataset.accountSwitch));
+    });
+    accountForgotKey?.addEventListener("input", () => {
+      if (!accountForgotStep.hidden) resetForgotFlow();
+    });
+    accountOpenButton?.addEventListener("click", () => openAccountDialog("login"));
+    accountCloseButton?.addEventListener("click", closeAccountDialog);
+    accountDialog?.addEventListener("cancel", (event) => {
+      if (!accountUnlocked) event.preventDefault();
+    });
+    accountDialog?.addEventListener("keydown", (event) => {
+      if (!accountUnlocked && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    });
+    accountDialog?.addEventListener("close", () => {
+      if (accountUnlocked) return;
+      const activeMode = document.querySelector(".account-tab.is-active")?.dataset.accountTab || "login";
+      openAccountDialog(activeMode);
+    });
+    accountDialog?.addEventListener("click", (event) => {
+      if (!accountUnlocked || event.target !== accountDialog) return;
+      const rect = accountDialog.getBoundingClientRect();
+      const inside = event.clientX >= rect.left && event.clientX <= rect.right
+        && event.clientY >= rect.top && event.clientY <= rect.bottom;
+      if (!inside) closeAccountDialog();
+    });
+
     const draft = restoreDraft();
     initializeConfiguration(draft);
     refreshStatus();
+    openAccountDialog("login");
   </script>
 </body>
 </html>

@@ -3,13 +3,15 @@ use crate::delivery::{BarkNotifier, BarkPushConfig, NotificationLinkService};
 use crate::lifecycle;
 use crate::providers::{HuaniaSource, WolfxSource};
 use crate::routes::{
-    AppState, ReverseGeocoder, bark_urls_handler, health_handler, incident_detail_handler,
-    incident_magnitude_handler, index_handler, reverse_geocode_handler, status_handler,
-    subscribe_handler, subscription_options_handler, unsubscribe_handler,
+    AppState, AppStateInit, ReverseGeocoder, account_forgot_send_handler, account_login_handler,
+    account_register_handler, account_reset_handler, bark_urls_handler, health_handler,
+    incident_detail_handler, incident_magnitude_handler, index_handler, reverse_geocode_handler,
+    status_handler, subscribe_handler, subscription_options_handler, unsubscribe_handler,
 };
 use crate::runtime::{EventRuntime, RuntimeStatus};
 use crate::storage::{RetentionPolicy, Storage};
 use crate::subscriptions::SubscriptionConfirmationService;
+use crate::users::UserStore;
 use anyhow::{Context, Result};
 use axum::{
     Router,
@@ -109,6 +111,29 @@ async fn run() -> Result<()> {
         );
     }
 
+    let user_db_path = config.user_db_path.clone();
+    let users = tokio::task::spawn_blocking(move || UserStore::open(&user_db_path))
+        .await
+        .context("user database open task failed")??;
+    tracing::info!(event = "users.opened", path = %config.user_db_path, "users.opened");
+    let seed_storage = storage.clone();
+    let seed_users = users.clone();
+    let seeded_users = tokio::task::spawn_blocking(move || {
+        let keys = seed_storage.inner().active_device_keys()?;
+        let now = crate::storage::try_now_millis()?;
+        seed_users.seed_legacy_default_passwords(&keys, now)
+    })
+    .await
+    .context("legacy account seeding task failed")?
+    .context("failed to seed default passwords for legacy subscriptions")?;
+    if seeded_users > 0 {
+        tracing::info!(
+            event = "accounts.legacy_seeded",
+            count = seeded_users,
+            "accounts.legacy_seeded"
+        );
+    }
+
     let push_config = BarkPushConfig::new(
         config.bark_sound.clone(),
         config.bark_volume,
@@ -148,15 +173,16 @@ async fn run() -> Result<()> {
     }
     let subscription_confirmations =
         SubscriptionConfirmationService::new(subscriptions.clone(), bark_notifier.clone(), 16);
-    let state = AppState::new(
-        storage.clone(),
-        bark_notifier.clone(),
-        runtime_status.clone(),
+    let state = AppState::new(AppStateInit {
+        storage: storage.clone(),
+        bark_notifier: bark_notifier.clone(),
+        runtime_status: runtime_status.clone(),
         reverse_geocoder,
-        notification_links.clone(),
-        subscription_confirmations.clone(),
-        config.max_concurrent_notifications,
-    )
+        notification_links: notification_links.clone(),
+        subscription_confirmations: subscription_confirmations.clone(),
+        users,
+        max_concurrent_notifications: config.max_concurrent_notifications,
+    })
     .with_instance_terms_accepted(config.instance_terms_accepted)
     .with_tianditu_key(config.tianditu_key.clone());
     if pruned_contexts > 0 {
@@ -194,6 +220,24 @@ async fn run() -> Result<()> {
         .route(
             "/api/unsubscribe",
             delete(unsubscribe_handler).layer(DefaultBodyLimit::max(SUBSCRIPTION_BODY_LIMIT_BYTES)),
+        )
+        .route(
+            "/api/account/register",
+            post(account_register_handler)
+                .layer(DefaultBodyLimit::max(SUBSCRIPTION_BODY_LIMIT_BYTES)),
+        )
+        .route(
+            "/api/account/login",
+            post(account_login_handler).layer(DefaultBodyLimit::max(SUBSCRIPTION_BODY_LIMIT_BYTES)),
+        )
+        .route(
+            "/api/account/password/forgot",
+            post(account_forgot_send_handler)
+                .layer(DefaultBodyLimit::max(SUBSCRIPTION_BODY_LIMIT_BYTES)),
+        )
+        .route(
+            "/api/account/password/reset",
+            post(account_reset_handler).layer(DefaultBodyLimit::max(SUBSCRIPTION_BODY_LIMIT_BYTES)),
         )
         .route("/api/status", get(status_handler))
         .layer(cors)

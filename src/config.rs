@@ -28,6 +28,8 @@ pub(crate) struct Config {
     pub(crate) shutdown_timeout_seconds: u64,
     pub(crate) allowed_origins: Vec<String>,
     pub(crate) db_path: String,
+    /// SQLite database for the Bark Key account system.
+    pub(crate) user_db_path: String,
     /// Ordered, normalized Bark server roots.
     pub(crate) bark_url_allowlist: Vec<String>,
     pub(crate) bark_sound: Option<String>,
@@ -67,13 +69,21 @@ impl Config {
         let adaptive_concurrency = std::thread::available_parallelism()
             .map_or(32, |threads| threads.get().saturating_mul(16))
             .clamp(16, 256);
+        let db_path = configured_db_path()?;
+        let default_user_db = default_user_db_path(&db_path);
+        let user_db_path = match env::var("USER_DB_PATH") {
+            Ok(value) if !value.trim().is_empty() => value.trim().to_string(),
+            Ok(_) | Err(env::VarError::NotPresent) => default_user_db,
+            Err(error) => return Err(error).with_context(|| "failed to read USER_DB_PATH"),
+        };
         let config = Self {
             instance_terms_accepted: env_bool("INSTANCE_TERMS_ACCEPTED", false)?,
             server_host: env_string("SERVER_HOST", "0.0.0.0"),
             server_port: env_parse("SERVER_PORT", 30010)?,
             shutdown_timeout_seconds: env_parse("SHUTDOWN_TIMEOUT_SECONDS", 15)?,
             allowed_origins: env_list("ALLOWED_ORIGINS"),
-            db_path: configured_db_path()?,
+            db_path,
+            user_db_path,
             bark_url_allowlist: bark_url_allowlist()?,
             bark_sound: env::var("BARK_SOUND")
                 .ok()
@@ -126,6 +136,9 @@ impl Config {
         }
         if self.db_path.trim().is_empty() {
             bail!("DB_PATH must not be empty");
+        }
+        if self.user_db_path.trim().is_empty() {
+            bail!("USER_DB_PATH must not be empty");
         }
         if self.reconnect_min_seconds > self.reconnect_max_seconds {
             bail!("RECONNECT_MIN_SECONDS must be <= RECONNECT_MAX_SECONDS");
@@ -296,6 +309,15 @@ pub(crate) fn normalize_bark_url(value: &str) -> Result<String> {
 
 fn env_string(name: &str, default: &str) -> String {
     env::var(name).unwrap_or_else(|_| default.to_string())
+}
+
+fn default_user_db_path(db_path: &str) -> String {
+    match std::path::Path::new(db_path).parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => {
+            parent.join("users.sqlite3").to_string_lossy().into_owned()
+        }
+        _ => "users.sqlite3".to_string(),
+    }
 }
 
 fn configured_db_path() -> Result<String> {

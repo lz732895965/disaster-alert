@@ -4,6 +4,9 @@ target
 # 数据库
 data
 *.db
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
 # 环境变量
 .env

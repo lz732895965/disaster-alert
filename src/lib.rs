@@ -11,6 +11,7 @@ mod runtime;
 mod source_registry;
 mod storage;
 mod subscriptions;
+mod users;
 mod utils;
 
 pub use application::run_from_env;
