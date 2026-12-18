@@ -1008,6 +1008,8 @@ impl EventRuntime {
         if remaining_seconds(countdown.timing.s_arrival_at_ms, initial_now) == 0 {
             return;
         }
+        // 触发倒计时的预警通知刚刚发送过，把它作为频率计划的起点。
+        let mut last_notification_at_ms = initial_now;
         loop {
             let now_ms = match try_now_millis() {
                 Ok(now_ms) => now_ms,
@@ -1023,13 +1025,26 @@ impl EventRuntime {
             if !self.refresh_countdown_state(&mut countdown).await {
                 return;
             }
-            if self
-                .send_countdown_tick(&countdown, &mut cancel, &mut shutdown)
-                .await
-            {
-                return;
+            let now_ms = match try_now_millis() {
+                Ok(now_ms) => now_ms,
+                Err(error) => {
+                    tracing::warn!(event = "delivery.countdown_clock_failed", error = ?error, "delivery.countdown_clock_failed");
+                    return;
+                }
+            };
+            let remaining = remaining_seconds(countdown.timing.s_arrival_at_ms, now_ms);
+            if countdown_notification_due(last_notification_at_ms, now_ms, remaining) {
+                // 先记下本次尝试时间：即使 Bark 暂时失败也按当前档位限频，
+                // 避免故障时每秒重试反而触发更频繁的推送。
+                last_notification_at_ms = now_ms;
+                if self
+                    .send_countdown_tick(&countdown, &mut cancel, &mut shutdown)
+                    .await
+                {
+                    return;
+                }
             }
-            if try_now_millis().is_ok_and(|now_ms| now_ms >= countdown.timing.s_arrival_at_ms) {
+            if now_ms >= countdown.timing.s_arrival_at_ms {
                 return;
             }
         }
@@ -1496,6 +1511,30 @@ fn countdown_tick_delay_ms(arrival_at_ms: i64, now_ms: i64) -> i64 {
     }
 }
 
+/// 按当前剩余秒数选择倒计时通知间隔。档位随剩余时间动态变化：
+/// >150s → 20s，60~150s → 10s，30~59s → 5s，<30s → 1s。
+fn countdown_notification_interval_seconds(remaining_seconds: i64) -> i64 {
+    if remaining_seconds > 150 {
+        20
+    } else if remaining_seconds >= 60 {
+        10
+    } else if remaining_seconds >= 30 {
+        5
+    } else {
+        1
+    }
+}
+
+fn countdown_notification_due(
+    last_notification_at_ms: i64,
+    now_ms: i64,
+    remaining_seconds: i64,
+) -> bool {
+    let interval_ms =
+        countdown_notification_interval_seconds(remaining_seconds).saturating_mul(1_000);
+    now_ms.saturating_sub(last_notification_at_ms) >= interval_ms
+}
+
 fn sanitize_event(mut event: DisasterEvent) -> std::result::Result<DisasterEvent, &'static str> {
     if event.source.is_empty()
         || event.source.len() > 128
@@ -1679,6 +1718,53 @@ mod tests {
         assert_eq!(countdown_tick_delay_ms(500, 0), 500);
         assert_eq!(countdown_tick_delay_ms(0, 0), 0);
         assert_eq!(countdown_tick_delay_ms(5_719_500, 0), 500);
+    }
+
+    #[test]
+    fn countdown_notification_intervals_follow_remaining_time() {
+        assert_eq!(countdown_notification_interval_seconds(151), 20);
+        assert_eq!(countdown_notification_interval_seconds(150), 10);
+        assert_eq!(countdown_notification_interval_seconds(149), 10);
+        assert_eq!(countdown_notification_interval_seconds(60), 10);
+        assert_eq!(countdown_notification_interval_seconds(59), 5);
+        assert_eq!(countdown_notification_interval_seconds(30), 5);
+        assert_eq!(countdown_notification_interval_seconds(29), 1);
+        assert_eq!(countdown_notification_interval_seconds(0), 1);
+    }
+
+    #[test]
+    fn countdown_notification_due_uses_current_remaining_interval() {
+        assert!(!countdown_notification_due(0, 19_999, 170));
+        assert!(countdown_notification_due(0, 20_000, 170));
+        assert!(!countdown_notification_due(0, 9_999, 140));
+        assert!(countdown_notification_due(0, 10_000, 140));
+        assert!(!countdown_notification_due(0, 4_999, 45));
+        assert!(countdown_notification_due(0, 5_000, 45));
+        assert!(!countdown_notification_due(0, 999, 29));
+        assert!(countdown_notification_due(0, 1_000, 29));
+    }
+
+    #[test]
+    fn countdown_notification_schedule_switches_tiers_as_time_decreases() {
+        let arrival_at_ms = 190_000;
+        let mut last_notification_at_ms = 0;
+        let mut sent_at_remaining = Vec::new();
+        for second in 1..=190 {
+            let now_ms = second * 1_000;
+            let remaining = remaining_seconds(arrival_at_ms, now_ms);
+            if countdown_notification_due(last_notification_at_ms, now_ms, remaining) {
+                sent_at_remaining.push(remaining);
+                last_notification_at_ms = now_ms;
+            }
+        }
+        assert_eq!(
+            sent_at_remaining,
+            vec![
+                170, 150, 140, 130, 120, 110, 100, 90, 80, 70, 60, 55, 50, 45, 40, 35, 30, 29, 28,
+                27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6,
+                5, 4, 3, 2, 1, 0
+            ]
+        );
     }
 
     #[test]
